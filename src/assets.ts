@@ -52,10 +52,13 @@ export class AssetStore {
   /** Preset images, keyed by their plugin-relative path. */
   private cache = new Map<string, string>();
 
-  constructor(
-    private app: App,
-    private manifest: PluginManifest
-  ) {}
+  private readonly app: App;
+  private readonly manifest: PluginManifest;
+
+  constructor(app: App, manifest: PluginManifest) {
+    this.app = app;
+    this.manifest = manifest;
+  }
 
   private path(rel: string): string {
     return normalizePath((this.manifest.dir || '') + '/' + rel);

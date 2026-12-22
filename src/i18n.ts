@@ -55,6 +55,7 @@ const EN = {
   'inline.noteNotIncluded': 'Note not included: {{target}}',
   'inline.depthExceeded': 'Embed depth exceeded: {{target}}',
   'inline.circular': 'Circular embed skipped: {{target}}',
+  'inline.headingNotFound': 'Heading not found: {{target}}',
 
   /* Sections */
   'section.cover': 'Cover',
@@ -442,6 +443,7 @@ const FR: Record<MessageKey, string> = {
   'inline.noteNotIncluded': 'Note non incluse : {{target}}',
   'inline.depthExceeded': 'Profondeur d’inclusion dépassée : {{target}}',
   'inline.circular': 'Inclusion circulaire ignorée : {{target}}',
+  'inline.headingNotFound': 'Titre introuvable : {{target}}',
 
   'section.cover': 'Couverture',
   'section.references': 'Références',

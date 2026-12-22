@@ -606,6 +606,7 @@
   {
    "table": {
     "headerRows": 1,
+    "keepWithHeaderRows": 1,
     "widths": [
      "*",
      "*"
@@ -1169,6 +1170,7 @@
   {
    "table": {
     "headerRows": 1,
+    "keepWithHeaderRows": 1,
     "widths": [
      "*",
      "*"

@@ -37,7 +37,7 @@ Seuls les paragraphes qui commencent par *Figure*, *Tableau*, *Graphique*, *Sch�
 
 ## Notes incluses
 
-`![[autre note]]` insère le contenu de cette note, jusqu'à trois niveaux ; les inclusions circulaires sont détectées. Un modèle peut se contenter de *mentionner* la note. Les notes marquées `audience:` ou `tlp:` sont retirées des versions restreintes — voir [Export confidentiel](confidential-export.md).
+`![[autre note]]` insère le contenu de cette note, jusqu'à trois niveaux ; les inclusions circulaires sont détectées. `![[autre note#Titre]]` n'insère que cette section, sous-titres compris. Un modèle peut se contenter de *mentionner* la note. Les notes marquées `audience:` ou `tlp:` sont retirées des versions restreintes, comme une section incluse depuis un titre restreint — voir [Export confidentiel](confidential-export.md).
 
 ## Sauts de page
 

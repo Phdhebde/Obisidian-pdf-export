@@ -39,6 +39,7 @@ import {
 } from './columns.ts';
 import { iconSvg, type IconName } from './icons.ts';
 import { fitTable, type TableCell } from './tableLayout.ts';
+import { textWidth } from './textWidth.ts';
 import { getLocale, t as tr, type Locale } from './i18n.ts';
 import { MARK_END_RE, MARK_START_RE, PHRASE_MARK_ATTR } from './redact.ts';
 import { FOOTNOTE_TAG_RE, extractFootnotes, type Footnote } from './footnotes.ts';
@@ -145,6 +146,13 @@ function contentWidth(preset: Preset): number {
   const m = preset && preset.layout && preset.layout.pageMargins;
   const w = Array.isArray(m) ? PAGE_W - (m[0] || 0) - (m[2] || 0) : NaN;
   return isFinite(w) && w > 0 ? w : CONTENT_W;
+}
+
+/** Room between the top and bottom margins of a preset. */
+function contentHeight(preset: Preset): number {
+  const m = preset.layout?.pageMargins;
+  const h = Array.isArray(m) ? PAGE_H - (m[1] || 0) - (m[3] || 0) : NaN;
+  return isFinite(h) && h > 0 ? h : PAGE_H / 2;
 }
 
 /** Rendering context threaded through the block walk: heading counters. */
@@ -786,6 +794,14 @@ function diamondList(items: (PdfNode | string)[], preset: Preset): PdfNode {
 /* Tables, code, callouts                                              */
 /* ------------------------------------------------------------------ */
 
+/** Left and right padding of a code block. */
+const CODE_PADDING = 8;
+
+/** Font size of a code block. */
+function codeSize(preset: Preset): number {
+  return bodySize(preset) - 1.5;
+}
+
 /** Cell padding of reportTableLayout, left plus right, and its rule width. */
 const TABLE_PADDING = 10;
 const TABLE_RULE = 0.75;
@@ -798,6 +814,17 @@ function reportTableLayout(preset: Preset): PdfNode {
     hLineColor: () => C.tableBorder, vLineColor: () => C.tableBorder,
     paddingLeft: () => TABLE_PADDING / 2, paddingRight: () => TABLE_PADDING / 2, paddingTop: () => 3, paddingBottom: () => 3
   };
+}
+
+/**
+ * The most height a table row can take, in points. Wrapping leaves a line at
+ * least half full on average, hence twice the lines the text would fill.
+ */
+function maxRowHeight(row: TableCell[], widths: number[], font: string, fontSize: number): number {
+  const lines = row.map((cell, j) => cell.runs
+    .map((r) => asText(r.text)).join('').split('\n')
+    .reduce((n, line) => n + 1 + Math.floor((2 * textWidth(line, font, fontSize, cell.bold)) / Math.max(1, widths[j])), 0));
+  return Math.max(1, ...lines) * fontSize * 1.4 + 6;
 }
 
 function tableNode(t: MdToken, preset: Preset, width: number): PdfNode {
@@ -822,8 +849,21 @@ function tableNode(t: MdToken, preset: Preset, width: number): PdfNode {
     if (scale !== 1) node.fontSize = fontSize * scale;
     return node;
   }));
+
+  // The header stays with the first row, never alone at the foot of a page.
+  // Not when the two could outgrow a page: pdfmake does not split rows kept
+  // together, and what passes the foot of the page would be lost.
+  const cols = Math.max(1, (t.header || []).length);
+  const widths = fit ? fit.widths : new Array<number>(cols).fill(width / cols - TABLE_PADDING - TABLE_RULE * 2);
+  const top = rows.slice(0, 2).reduce((h, row) => h + maxRowHeight(row, widths, preset.fonts.bodyFont, fontSize * scale), 0);
+  const keepFirstRow = rows.length > 1 && top < contentHeight(preset) * 0.9;
   return {
-    table: { headerRows: 1, widths: fit ? fit.widths : (t.header || []).map(() => '*'), body },
+    table: {
+      headerRows: 1,
+      ...(keepFirstRow ? { keepWithHeaderRows: 1 } : {}),
+      widths: fit ? fit.widths : (t.header || []).map(() => '*'),
+      body
+    },
     layout: reportTableLayout(preset),
     margin: [0, 4, 0, 10]
   };
@@ -838,8 +878,8 @@ function codeOrColumnsNode(t: MdToken, preset: Preset, ctx: Ctx): PdfNode | PdfN
   const kind = columnsLang(t.lang);
   if (kind === 'col') return colGroupNode(String(t.text ?? ''), preset, ctx);
   if (kind === 'col-md') return soloColumnNode(parseColMd(String(t.text ?? '')), preset, ctx);
-  if (isMermaidLang(t.lang)) return diagramNode(t, ctx);
-  return codeNode(t);
+  if (isMermaidLang(t.lang)) return diagramNode(t, preset, ctx);
+  return codeNode(t, preset, ctx.width);
 }
 
 export function isMermaidLang(lang: unknown): boolean {
@@ -856,22 +896,45 @@ export function diagramKey(source: string): string {
  * code when there is none — in the tests, or when the diagram did not parse,
  * in which case the source is the most useful thing left to show.
  */
-function diagramNode(t: MdToken, ctx: Ctx): PdfNode {
+function diagramNode(t: MdToken, preset: Preset, ctx: Ctx): PdfNode {
   const key = diagramKey(t.text ?? '');
   if (key && !ctx.diagrams.found.includes(key)) ctx.diagrams.found.push(key);
   const hit = ctx.diagrams.rendered.get(key);
-  if (!hit) return codeNode(t);
+  if (!hit) return codeNode(t, preset, ctx.width);
   // Never wider than drawn on screen (px -> pt), never wider than the column.
   const w = Math.min(Math.round(hit.width * 0.75), ctx.width);
   return { svg: hit.svg, fit: [w, 580], alignment: 'center', margin: [0, 6, 0, 10] };
 }
 
-function codeNode(t: MdToken): PdfNode {
+/**
+ * Code text whose long words may break anywhere. pdfmake widens a `*` column
+ * to its longest word, so a word wider than the page would carry the block
+ * past the margin. The limit is half the width, because `width` does not
+ * count the indent of the lists the block may sit in.
+ */
+function breakableCode(text: string, preset: Preset, width: number): string | PdfNode[] {
+  const limit = (width - CODE_PADDING * 2) / 2;
+  const isLong = (word: string) => textWidth(word, preset.fonts.monoFont, codeSize(preset)) > limit;
+  const pieces: PdfNode[] = [];
+  let plain = '';
+  for (const piece of text.split(/(\s+)/)) {
+    if (!piece.trim() || !isLong(piece)) { plain += piece; continue; }
+    if (plain) pieces.push({ text: plain });
+    pieces.push({ text: piece, wordBreak: 'break-all' });
+    plain = '';
+  }
+  if (!pieces.length) return text;
+  if (plain) pieces.push({ text: plain });
+  return pieces;
+}
+
+function codeNode(t: MdToken, preset: Preset, width: number): PdfNode {
+  const text = breakableCode(asText(t.text), preset, width);
   return {
-    table: { widths: ['*'], body: [[{ text: t.text, style: 'code', preserveLeadingSpaces: true }]] },
+    table: { widths: ['*'], body: [[{ text, style: 'code', preserveLeadingSpaces: true }]] },
     layout: {
       fillColor: () => '#F5F5F5', hLineWidth: () => 0, vLineWidth: () => 0,
-      paddingLeft: () => 8, paddingRight: () => 8, paddingTop: () => 6, paddingBottom: () => 6
+      paddingLeft: () => CODE_PADDING, paddingRight: () => CODE_PADDING, paddingTop: () => 6, paddingBottom: () => 6
     },
     margin: [0, 4, 0, 10]
   };
@@ -1674,7 +1737,7 @@ function buildStyles(preset: Preset): Record<string, PdfNode> {
     tocNumH1: { font: F.bodyFont, bold: true, fontSize: B + 1, color: C.brand },
     tocNumSub: { font: F.bodyFont, fontSize: B, color: '#000000' },
     // Never justified: stretched spaces break copying a command out of the PDF.
-    code: { font: F.monoFont, fontSize: B - 1.5, color: '#2A2A2A', alignment: 'left' }
+    code: { font: F.monoFont, fontSize: codeSize(preset), color: '#2A2A2A', alignment: 'left' }
   };
 }
 

@@ -37,7 +37,7 @@ Only paragraphs starting with *Figure*, *Table*, *Chart*, *Diagram*, *Illustrati
 
 ## Embedded notes
 
-`![[another note]]` inlines that note's content, up to three levels deep; circular embeds are detected. A template can switch this to *mention only*. Notes marked with `audience:` or `tlp:` are left out of restricted versions — see [Confidential export](confidential-export.md).
+`![[another note]]` inlines that note's content, up to three levels deep; circular embeds are detected. `![[another note#Heading]]` inlines only that section, subheadings included. A template can switch this to *mention only*. Notes marked with `audience:` or `tlp:` are left out of restricted versions, and so is a section embedded from under a restricted heading — see [Confidential export](confidential-export.md).
 
 ## Page breaks
 

@@ -129,7 +129,7 @@ Attention à ne pas confondre `destinataire` (singulier, alias de `client`) et `
 
 ### Markdown
 
-Titres numérotés automatiquement (`A.`, `1.`, `a)` par défaut, réglable par niveau), liens cliquables, listes et cases à cocher, **callouts** Obsidian avec leur icône, tableaux ajustés à la page, blocs de code, **schémas Mermaid** vectoriels, **colonnes** du plugin *Obsidian Columns*, légendes (`*Figure 1 : …*`), **notes de bas de page** (`texte[^1]` et `[^1]: note`, ou `texte^[note]`, réunies sous *Notes* à la fin du rapport), images (`![[capture.png|400]]`), notes incluses (`![[autre note]]`) et sauts de page (`\pagebreak` sur sa propre ligne). Les listes placées sous un titre `# Recommandations` prennent des puces losange (désactivable).
+Titres numérotés automatiquement (`A.`, `1.`, `a)` par défaut, réglable par niveau), liens cliquables, listes et cases à cocher, **callouts** Obsidian avec leur icône, tableaux ajustés à la page, blocs de code, **schémas Mermaid** vectoriels, **colonnes** du plugin *Obsidian Columns*, légendes (`*Figure 1 : …*`), **notes de bas de page** (`texte[^1]` et `[^1]: note`, ou `texte^[note]`, réunies sous *Notes* à la fin du rapport), images (`![[capture.png|400]]`), notes incluses (`![[autre note]]`, ou une seule section avec `![[autre note#Titre]]`) et sauts de page (`\pagebreak` sur sa propre ligne). Les listes placées sous un titre `# Recommandations` prennent des puces losange (désactivable).
 
 Le détail de chaque convention est dans le [README anglais](README.md#markdown). Les commentaires Obsidian (`%%…%%`) ne figurent dans aucun export.
 
