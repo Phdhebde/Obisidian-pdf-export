@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.4
+
+- **Embedding one section of a note** ([#62](https://github.com/Phdhebde/Obisidian-pdf-export/issues/62)): `![[note#Heading]]` includes that heading and what is under it, subheadings included, instead of the whole note. `![[note#Parent#Heading]]` works too, and a heading that does not exist is flagged in the report. In a restricted version, a section embedded from under a restricted heading is left out, as it is when the whole note is embedded.
+- **PDF: long words in code blocks wrap** instead of running past the margin ([#63](https://github.com/Phdhebde/Obisidian-pdf-export/issues/63)), in lists, callouts and columns too. No character is added or lost.
+- **PDF: a table's header row is no longer left alone at the bottom of a page** ([#64](https://github.com/Phdhebde/Obisidian-pdf-export/issues/64)): it stays with the first row.
+
 ## 2.0.3
 
 - **Callout titles meet WCAG AA contrast**, in the PDF and in Word ([#41](https://github.com/Phdhebde/Obisidian-pdf-export/issues/41)). Each type keeps its accent for the bar and the icon. Its title now uses a darker shade of the same hue, at least 4.5:1 on the tint, so Word's Accessibility Checker and PDF/UA audits no longer flag it. A callout of an unknown type takes the template's brand colour, darkened only as much as it needs to be readable.

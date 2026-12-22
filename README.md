@@ -154,7 +154,7 @@ Only paragraphs starting with *Figure*, *Table*, *Chart*, *Diagram*, *Illustrati
 
 **Images:** `![[capture.png]]`, `![[capture.png|400]]` (width) and `![alt](path/capture.png)`. PNG and JPEG are embedded as they are; WEBP, GIF, SVG, BMP, AVIF and TIFF are converted to PNG. A missing image is flagged in the report and in a notice, rather than failing the export. An image repeated in the note is embedded only once, and an image reference written **inside a code block** is left alone.
 
-**Embedded notes:** `![[another note]]` inlines that note's content (up to 3 levels deep; circular embeds are detected). A template can switch this to *mention only*.
+**Embedded notes:** `![[another note]]` inlines that note's content, and `![[another note#Heading]]` only that section, subheadings included (up to 3 levels deep; circular embeds are detected). A template can switch this to *mention only*.
 
 **Comments:** Obsidian comments (`%%…%%`) are left out of every export, as they are hidden in reading view.
 

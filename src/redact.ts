@@ -99,8 +99,14 @@ export function kept(filter: AudienceFilter, mark: Mark): boolean {
   return mark.tlp === null || tlpRank(mark.tlp) >= tlpRank(filter.tlp);
 }
 
-function isMarked(mark: Mark): boolean {
+export function isMarked(mark: Mark): boolean {
   return mark.levels.length > 0 || mark.tlp !== null;
+}
+
+/** What a passage is marked with when both marks apply to it: every level, and the stricter TLP. */
+export function mergeMarks(a: Mark, b: Mark): Mark {
+  const tlp = a.tlp !== null && (b.tlp === null || tlpRank(a.tlp) <= tlpRank(b.tlp)) ? a.tlp : b.tlp;
+  return { levels: [...new Set([...a.levels, ...b.levels])], tlp };
 }
 
 /** "INTERNAL · TLP:RED" — how a kept passage is labelled in the PDF. */
@@ -373,6 +379,40 @@ function phraseMark(kind: string, value: string, filter: AudienceFilter, where: 
   return { levels: named.map((l) => l.toLowerCase()), tlp: null };
 }
 
+/** A marked phrase: its opening tag, its body and its closing tag, as offsets. */
+interface Span {
+  start: number;
+  bodyStart: number;
+  bodyEnd: number;
+  end: number;
+  mark: Mark;
+}
+
+/** The first marked phrase opening at or after `from`, outside code; throws when it never closes. */
+function nextSpan(text: string, from: number, filter: AudienceFilter): Span | null {
+  const code = codeRegions(text);
+  SPAN_OPEN_RE.lastIndex = from;
+  let open: RegExpExecArray | null;
+  do open = SPAN_OPEN_RE.exec(text);
+  while (open && overlaps(code, open.index, open.index + open[0].length));
+  if (!open) return null;
+
+  const where = t('audience.inSpan', { snippet: snippet(text, open.index) });
+  const mark = phraseMark(open[1], open[3], filter, where);
+
+  // The matching close, counting any spans nested inside.
+  const bodyStart = open.index + open[0].length;
+  SPAN_ANY_RE.lastIndex = bodyStart;
+  let depth = 1;
+  let tag: RegExpExecArray | null;
+  while ((tag = SPAN_ANY_RE.exec(text))) {
+    if (overlaps(code, tag.index, tag.index + tag[0].length)) continue;
+    depth += tag[0][1] === '/' ? -1 : 1;
+    if (depth === 0) return { start: open.index, bodyStart, bodyEnd: tag.index, end: tag.index + tag[0].length, mark };
+  }
+  throw new AudienceError(t('audience.unclosedSpan', { snippet: snippet(text, open.index) }));
+}
+
 /**
  * `<span data-audience="internal">…</span>` and `<span data-tlp="red">…</span>`:
  * cut when the filter drops them. Otherwise unwrapped to their text — the
@@ -384,45 +424,105 @@ function cutPhrases(md: string, filter: AudienceFilter, counts: RedactionCounts)
   let text = md;
   let from = 0;
   for (;;) {
-    const code = codeRegions(text);
-    SPAN_OPEN_RE.lastIndex = from;
-    let open: RegExpExecArray | null;
-    do open = SPAN_OPEN_RE.exec(text);
-    while (open && overlaps(code, open.index, open.index + open[0].length));
-    if (!open) return text;
-
-    const where = t('audience.inSpan', { snippet: snippet(text, open.index) });
-    const mark = phraseMark(open[1], open[3], filter, where);
-
-    // The matching close, counting any spans nested inside.
-    const bodyStart = open.index + open[0].length;
-    SPAN_ANY_RE.lastIndex = bodyStart;
-    let depth = 1;
-    let close: RegExpExecArray | null = null;
-    let tag: RegExpExecArray | null;
-    while ((tag = SPAN_ANY_RE.exec(text))) {
-      if (overlaps(code, tag.index, tag.index + tag[0].length)) continue;
-      depth += tag[0][1] === '/' ? -1 : 1;
-      if (depth === 0) { close = tag; break; }
-    }
-    if (!close) {
-      throw new AudienceError(t('audience.unclosedSpan', { snippet: snippet(text, open.index) }));
-    }
-
-    const body = text.slice(bodyStart, close.index);
-    const after = text.slice(close.index + close[0].length);
+    const span = nextSpan(text, from, filter);
+    if (!span) return text;
+    const { mark } = span;
+    const body = text.slice(span.bodyStart, span.bodyEnd);
+    const after = text.slice(span.end);
     if (kept(filter, mark)) {
       const opening = filter.mark ? `<span ${PHRASE_MARK_ATTR}="${markLabel(mark)}">` : '';
       const closing = filter.mark ? '</span>' : '';
-      text = text.slice(0, open.index) + opening + body + closing + after;
-      from = open.index + opening.length; // nested spans inside are handled on the next turn
+      text = text.slice(0, span.start) + opening + body + closing + after;
+      from = span.start + opening.length; // nested spans inside are handled on the next turn
     } else {
       const placeholder = filter.placeholder ? `*[${filter.placeholder}]*` : '';
-      text = text.slice(0, open.index) + placeholder + after;
-      from = open.index + placeholder.length;
+      text = text.slice(0, span.start) + placeholder + after;
+      from = span.start + placeholder.length;
       counts.phrases++;
     }
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Embedded sections                                                   */
+/* ------------------------------------------------------------------ */
+
+/** A heading as links compare it: Obsidian drops punctuation and case from `[[note#heading]]`. */
+function headingKey(text: string): string {
+  return text.normalize('NFC').replace(/[!"#$%&()*+,.:;<=>?@^`{|}~/[\]\\]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+interface Heading {
+  line: number;
+  depth: number;
+  text: string;
+  /** The headings it sits under, outermost first. */
+  parents: Heading[];
+}
+
+function headingsOf(lines: Line[]): Heading[] {
+  const out: Heading[] = [];
+  let path: Heading[] = [];
+  lines.forEach((line, i) => {
+    const m = line.inert ? null : HEADING_RE.exec(line.text);
+    if (!m) return;
+    path = path.filter((p) => p.depth < m[1].length);
+    const heading: Heading = { line: i, depth: m[1].length, text: line.text, parents: path };
+    out.push(heading);
+    path = [...path, heading];
+  });
+  return out;
+}
+
+/** Whether a heading is the one `#Parent#Child` names; parents may be skipped. */
+function matchesPath(heading: Heading, path: string[]): boolean {
+  // A link may be written with or without the heading's own %%marker%%.
+  const named = (h: Heading, key: string) => headingKey(h.text) === key || headingKey(stripComments(h.text)) === key;
+  if (!named(heading, path[path.length - 1])) return false;
+  let k = 0;
+  for (const p of heading.parents) if (k < path.length - 1 && named(p, path[k])) k++;
+  return k === path.length - 1;
+}
+
+/** `md` with its comments blanked out, every offset unchanged. */
+function blankComments(md: string): string {
+  let out = md;
+  for (const r of commentRanges(md)) {
+    out = out.slice(0, r.start) + out.slice(r.start, r.end).replace(/[^\n]/g, ' ') + out.slice(r.end);
+  }
+  return out;
+}
+
+/**
+ * The section `![[note#heading]]` embeds: the heading and everything under it,
+ * down to the next heading of the same or a higher level. Null when the note
+ * has no such heading.
+ *
+ * `mark` is what the section is marked with from outside itself — a restricted
+ * heading above it, or a marked span it starts in. Cut out of its note, the
+ * section no longer carries those marks, so the caller must apply them.
+ */
+export function embeddedSection(md: string, subpath: string, filter: AudienceFilter): { markdown: string; mark: Mark } | null {
+  const path = subpath.split('#').map(headingKey).filter(Boolean);
+  if (!path.length) return null;
+  const lines = splitLines(md);
+  const heading = headingsOf(lines).find((h) => matchesPath(h, path));
+  if (!heading) return null;
+
+  let mark: Mark = { levels: [], tlp: null };
+  for (const p of heading.parents) mark = mergeMarks(mark, headingMark(p.text, filter));
+
+  const start = lines[heading.line].start;
+  const visible = blankComments(md);
+  let span = nextSpan(visible, 0, filter);
+  while (span && span.start < start) {
+    if (span.end > start) mark = mergeMarks(mark, span.mark);
+    span = nextSpan(visible, span.bodyStart, filter);
+  }
+
+  const end = sectionEnd(lines, heading.line, heading.depth);
+  const markdown = lines.slice(heading.line, end).map((l) => l.text).join('\n').trimEnd();
+  return { markdown, mark };
 }
 
 /* ------------------------------------------------------------------ */

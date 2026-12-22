@@ -13,9 +13,12 @@ import { flattenWikilinks, replaceOutsideCodeAsync, stripFrontmatter } from './t
 import { normalizeContact, normalizeVersion, renderFilename, sanitizeSegment, uniqueName } from './storage.ts';
 import {
   AudienceError,
+  embeddedSection,
   emptyCounts,
   framed,
+  isMarked,
   kept,
+  mergeMarks,
   noteMark,
   redact,
   totalRemoved,
@@ -184,7 +187,7 @@ function markOf(app: App, file: TFile, filter: AudienceFilter, embedded: boolean
 }
 
 /**
- * Inline `![[note]]` transclusions, so a report can be assembled from section
+ * Inline `![[note]]` and `![[note#heading]]` transclusions, so a report can be assembled from section
  * notes instead of coming out full of link syntax.
  */
 async function expandTransclusions(run: Transclusion, md: string, sourcePath: string, depth = 0): Promise<string> {
@@ -200,7 +203,7 @@ async function expandTransclusions(run: Transclusion, md: string, sourcePath: st
     if (seen.has(file.path)) return `*[${t('inline.circular', { target })}]*`;
     // A note reserved for an audience this export leaves out goes whole, and
     // before it is read: none of it reaches the report.
-    const mark = markOf(app, file, audience.filter, true);
+    let mark = markOf(app, file, audience.filter, true);
     if (!kept(audience.filter, mark)) {
       audience.counts.notes++;
       return audience.filter.placeholder ? `*[${audience.filter.placeholder}]*` : '';
@@ -208,10 +211,22 @@ async function expandTransclusions(run: Transclusion, md: string, sourcePath: st
 
     seen.add(file.path);
     try {
-      const body = stripFrontmatter(await app.vault.cachedRead(file));
+      let body = stripFrontmatter(await app.vault.cachedRead(file));
+      // `#^block` references are not resolved: the whole note is included.
+      const subpath = /#(?!\^).*$/.exec(target)?.[0].slice(1).trim();
+      if (subpath) {
+        const section = embeddedSection(body, subpath, audience.filter);
+        if (!section) return `*[${t('inline.headingNotFound', { target })}]*`;
+        // The heading above it may be restricted, even if the section is not.
+        if (!kept(audience.filter, section.mark)) {
+          audience.counts.sections++;
+          return audience.filter.placeholder ? `*[${audience.filter.placeholder}]*` : '';
+        }
+        mark = mergeMarks(mark, section.mark);
+        body = section.markdown;
+      }
       const inlined = await expandTransclusions(run, body, file.path, depth + 1);
-      const marked = mark.levels.length > 0 || mark.tlp !== null;
-      return audience.filter.mark && marked ? framed(inlined, mark) : inlined;
+      return audience.filter.mark && isMarked(mark) ? framed(inlined, mark) : inlined;
     } finally {
       seen.delete(file.path);
     }

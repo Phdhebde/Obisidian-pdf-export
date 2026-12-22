@@ -125,7 +125,11 @@ export class ImageResolver {
   private images: Record<string, string> = {};
   private seq = 0;
 
-  constructor(private app: App) {}
+  private readonly app: App;
+
+  constructor(app: App) {
+    this.app = app;
+  }
 
   /** Register a file once, returning the dictionary name to reference it by. */
   private async register(file: TFile): Promise<{ name: string; w?: number } | null> {
